@@ -15,7 +15,7 @@ void Platform::NonVolatileMemoryType(NvMemoryType type)
     _memoryType = type;
 }
 
-#ifdef USE_BCU_SPI
+#ifdef TP_COMM_SPI
 void Platform::setupSpi(SpiType spi)
 {}
 
@@ -26,9 +26,9 @@ int Platform::readWriteSpi(SpiType spi, uint8_t* data, size_t len)
 {
     return 0;
 }
-#endif /* USE_BCU_SPI */
+#endif /* TP_COMM_SPI */
 
-#ifdef USE_BCU_UART
+#ifdef TP_COMM_UART
 size_t Platform::readBytesUart(UartType uart, uint8_t* buffer, size_t length)
 {
     return 0;
@@ -57,7 +57,10 @@ int Platform::uartAvailable(UartType uart)
 void Platform::closeUart(UartType uart)
 {}
 
-void Platform::setupUart(UartType uart)
+void Platform::setupUart(TpCommUartCtx_t* context)
+{}
+
+void Platform::startEopTimer(UartType uart)
 {}
 
 bool Platform::overflowUart(UartType uart)
@@ -67,7 +70,7 @@ bool Platform::overflowUart(UartType uart)
 
 void Platform::flushUart(UartType uart)
 {}
-#endif /* USE_BCU_UART */
+#endif /* TP_COMM_UART */
 
 #ifdef USE_IP
 uint32_t Platform::currentIpAddress()

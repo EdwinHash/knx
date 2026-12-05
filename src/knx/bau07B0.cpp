@@ -7,18 +7,19 @@
 
 using namespace std;
 
-Bau07B0::Bau07B0(Platform& platform)
-    : BauSystemBDevice(platform), DataLinkLayerCallbacks(),
-      _dlLayer(_deviceObj, _netLayer.getInterface(), _platform, (ITpUartCallBacks&) * this, (DataLinkLayerCallbacks*) this)
+Bau07B0::Bau07B0(Platform& platform, TpDataLinkLayerFactory tpLayerFactory, void* tpContext)
+    : BauSystemBDevice(platform), DataLinkLayerCallbacks()
 #ifdef USE_CEMI_SERVER
     , _cemiServer(*this)
 #endif
 {
-    _netLayer.getInterface().dataLinkLayer(_dlLayer);
+    _dlLayer = tpLayerFactory(_deviceObj, _netLayer.getInterface(), _platform,
+                              static_cast<ITpDataLinkLayerCallbacks&>(*this), tpContext);
+    _netLayer.getInterface().dataLinkLayer(*_dlLayer);
 #ifdef USE_CEMI_SERVER
     _cemiServerObject.setMediumTypeAsSupported(DptMedium::KNX_TP1);
-    _cemiServer.dataLinkLayer(_dlLayer);
-    _dlLayer.cemiServer(_cemiServer);
+    _cemiServer.dataLinkLayer(*_dlLayer);
+    _dlLayer->cemiServer(_cemiServer);
     _memory.addSaveRestore(&_cemiServerObject);
 #endif
     // Set Mask Version in Device Object depending on the BAU
@@ -43,10 +44,15 @@ Bau07B0::Bau07B0(Platform& platform)
 #endif
 }
 
+Bau07B0::~Bau07B0()
+{
+    delete _dlLayer;
+}
+
 void Bau07B0::rtosInitialize()
 {
 	BauSystemBDevice::rtosInitialize();
-	_dlLayer.rtosInitialize();
+	_dlLayer->rtosInitialize();
 }
 
 InterfaceObject* Bau07B0::getInterfaceObject(uint8_t idx)
@@ -132,17 +138,17 @@ InterfaceObject* Bau07B0::getInterfaceObject(ObjectType objectType, uint16_t obj
 
 bool Bau07B0::enabled()
 {
-    return _dlLayer.enabled();
+    return _dlLayer->enabled();
 }
 
 void Bau07B0::enabled(bool value)
 {
-    _dlLayer.enabled(value);
+    _dlLayer->enabled(value);
 }
 
 void Bau07B0::loop()
 {
-    _dlLayer.loop();
+    _dlLayer->loop();
     BauSystemBDevice::loop();
 #ifdef USE_CEMI_SERVER
     _cemiServer.loop();
@@ -176,14 +182,14 @@ TPAckType Bau07B0::isAckRequired(uint16_t address, bool isGrpAddr)
     return TPAckType::AckReqNone;
 }
 
-TpUartDataLinkLayer* Bau07B0::getDataLinkLayer()
+TpDataLinkLayer* Bau07B0::getDataLinkLayer()
 {
-    return (TpUartDataLinkLayer*)&_dlLayer;
+    return _dlLayer;
 }
 
 bool Bau07B0::isTxQueueFull()
 {
-	return _dlLayer.isTxQueueFull();
+	return _dlLayer->isTxQueueFull();
 }
 
 #endif

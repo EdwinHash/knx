@@ -1,4 +1,6 @@
 #pragma once
+
+#ifdef USE_TP
 #pragma GCC optimize("O3")
 
 #include "cemi_frame.h"
@@ -307,3 +309,4 @@ class TpFrame
             return !(_data[0] & 0b100000);
         }
 };
+#endif /* USE_TP */

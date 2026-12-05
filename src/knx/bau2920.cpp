@@ -9,18 +9,20 @@
 using namespace std;
 
 // Mask 0x2920 uses coupler model 2.0
-Bau2920::Bau2920(Platform& platform)
+Bau2920::Bau2920(Platform& platform, TpDataLinkLayerFactory tpLayerFactory, void* tpContext)
     : BauSystemBCoupler(platform),
       _rtObjPrimary(memory()),
       _rtObjSecondary(memory()),
       _rfMediumObject(),
-      _dlLayerPrimary(_deviceObj, _netLayer.getPrimaryInterface(), _platform, (ITpUartCallBacks&) * this),
+      _dlLayerPrimary(nullptr),
       _dlLayerSecondary(_deviceObj, _rfMediumObject, _netLayer.getSecondaryInterface(), platform)
 #ifdef USE_CEMI_SERVER
     ,
       _cemiServer(*this)
 #endif
 {
+    _dlLayerPrimary = tpLayerFactory(_deviceObj, _netLayer.getPrimaryInterface(), _platform,
+                                     (ITpDataLinkLayerCallbacks&) *this, tpContext);
     // Before accessing anything of the two router objects they have to be initialized according to the used media combination
     // Coupler model 2.0
     _rtObjPrimary.initialize20(1, DptMedium::KNX_TP1, RouterObjectType::Primary, 201);
@@ -28,7 +30,7 @@ Bau2920::Bau2920(Platform& platform)
 
     _netLayer.rtObjPrimary(_rtObjPrimary);
     _netLayer.rtObjSecondary(_rtObjSecondary);
-    _netLayer.getPrimaryInterface().dataLinkLayer(_dlLayerPrimary);
+    _netLayer.getPrimaryInterface().dataLinkLayer(*_dlLayerPrimary);
     _netLayer.getSecondaryInterface().dataLinkLayer(_dlLayerSecondary);
 
 #ifdef USE_CEMI_SERVER
@@ -64,6 +66,11 @@ Bau2920::Bau2920(Platform& platform)
 #elif defined(USE_CEMI_SERVER)
     prop->write(6, (uint16_t) OT_CEMI_SERVER);
 #endif
+}
+
+Bau2920::~Bau2920()
+{
+    delete _dlLayerPrimary;
 }
 
 InterfaceObject* Bau2920::getInterfaceObject(uint8_t idx)
@@ -153,25 +160,35 @@ void Bau2920::doMasterReset(EraseCode eraseCode, uint8_t channel)
 
 bool Bau2920::enabled()
 {
-    return _dlLayerPrimary.enabled() && _dlLayerSecondary.enabled();
+    return _dlLayerPrimary->enabled() && _dlLayerSecondary.enabled();
+}
+
+TPAckType Bau2920::isAckRequired(uint16_t address, bool isGrpAddr)
+{
+    if (isGrpAddr)
+        return (address == 0 || _netLayer.isRoutedGroupAddress(address, 1))
+                ? TPAckType::AckReqAck : TPAckType::AckReqNone;
+
+    return (address == _deviceObj.individualAddress() || _netLayer.isRoutedIndividualAddress(address, 1))
+            ? TPAckType::AckReqAck : TPAckType::AckReqNone;
 }
 
 void Bau2920::enabled(bool value)
 {
-    _dlLayerPrimary.enabled(value);
+    _dlLayerPrimary->enabled(value);
     _dlLayerSecondary.enabled(value);
 }
 
 void Bau2920::loop()
 {
-    _dlLayerPrimary.loop();
+    _dlLayerPrimary->loop();
     _dlLayerSecondary.loop();
     BauSystemBCoupler::loop();
 }
 
-TpUartDataLinkLayer* Bau2920::getPrimaryDataLinkLayer()
+TpDataLinkLayer* Bau2920::getPrimaryDataLinkLayer()
 {
-    return (TpUartDataLinkLayer*)&_dlLayerPrimary;
+    return _dlLayerPrimary;
 }
 
 RfDataLinkLayer* Bau2920::getSecondaryDataLinkLayer()

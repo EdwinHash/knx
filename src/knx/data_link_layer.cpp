@@ -1,11 +1,18 @@
 #include "data_link_layer.h"
 
 #include "bits.h"
+#include "logger.h"
 #include "platform.h"
 #include "device_object.h"
 #include "cemi_server.h"
 #include "cemi_frame.h"
+#include "tp_frame.h"
+#include <cstring>
+#include "logger.h"
 
+// define dll message queues size
+#define TX_DLL_QUEUE_SIZE	16
+#define RX_DLL_QUEUE_SIZE	16
 
 void DataLinkLayerCallbacks::activity(uint8_t info)
 {
@@ -24,6 +31,42 @@ DataLinkLayer::DataLinkLayer(DeviceObject& devObj, NetworkLayerEntity& netLayerE
 #ifdef KNX_ACTIVITYCALLBACK
     _netIndex = netLayerEntity.getEntityIndex();
 #endif
+}
+
+DataLinkLayer::~DataLinkLayer()
+{
+    vQueueDelete(_hRxQueue);
+    vQueueDelete(_hTxQueue);
+	vTaskDelete(_hRxTask);
+	vTaskDelete(_hTxTask);
+}
+
+void DataLinkLayer::rtosInitialize()
+{
+	/* Create DLL queues */
+	_hRxQueue = xQueueCreate(RX_DLL_QUEUE_SIZE, sizeof(uint8_t *));
+	_hTxQueue = xQueueCreate(TX_DLL_QUEUE_SIZE, sizeof(uint8_t *));
+	/* Create DLL threads */
+	xTaskCreate(RxLoopStart, "DLL-Rx", 256, this, 40, &_hRxTask);    //osPriorityHigh = 40
+	xTaskCreate(TxLoopStart, "DLL-Tx", 128, this, 40, &_hTxTask);    //osPriorityHigh = 40
+}
+
+[[noreturn]] void DataLinkLayer::RxLoopStart(void *pvArg)
+{
+	static_cast<DataLinkLayer*>(pvArg)->RxLoop();
+
+	/* we shouldn't get here */
+    while(1)
+        vTaskDelay(1);
+}
+
+[[noreturn]] void DataLinkLayer::TxLoopStart(void *pvArg)
+{
+	static_cast<DataLinkLayer*>(pvArg)->TxLoop();
+
+	/* we shouldn't get here */
+    while(1)
+        vTaskDelay(1);
 }
 
 #ifdef USE_CEMI_SERVER
@@ -108,11 +151,10 @@ void DataLinkLayer::systemBroadcastRequest(AckType ack, FrameFormat format, Prio
     sendTelegram(npdu, ack, 0, GroupAddress, sourceAddr, format, priority, SysBroadcast);
 }
 
-void DataLinkLayer::dataConReceived(CemiFrame& frame, bool success)
+void DataLinkLayer::dataConReceived(CemiFrame& frame)
 {
     MessageCode backupMsgCode = frame.messageCode();
-    frame.messageCode(L_data_con);
-    frame.confirm(success ? ConfirmNoError : ConfirmError);
+    bool success = frame.confirm() == ConfirmNoError ? true : false;
     AckType ack = frame.ack();
     AddressType addrType = frame.addressType();
     uint16_t destination = frame.destinationAddress();
@@ -202,7 +244,7 @@ bool DataLinkLayer::sendTelegram(NPDU& npdu, AckType ack, uint16_t destinationAd
     CemiFrame& frame = npdu.frame();
     // print("Send telegram frame valid ?: ");
     // println(frame.valid()?"true":"false");
-    frame.messageCode(L_data_ind);
+    frame.messageCode(L_data_req);
     frame.destinationAddress(destinationAddr);
     frame.sourceAddress(sourceAddr);
     frame.addressType(addrType);
@@ -218,7 +260,7 @@ bool DataLinkLayer::sendTelegram(NPDU& npdu, AckType ack, uint16_t destinationAd
 
     if (!frame.valid())
     {
-        println("invalid frame");
+        knxLogWarn<KNX_LOG_LL>("invalid frame\n");
         return false;
     }
 
@@ -307,3 +349,35 @@ bool DataLinkLayer::isRoutedPA(uint16_t pa)
 }
 #endif
 
+/* NB: DataLinkLayer::loop() is a part of BAU::loop() */
+void DataLinkLayer::loop()
+{
+	uint8_t* frame = nullptr;
+
+    // check for new frame(s)
+	if(xQueueReceive(_hRxQueue, &frame, 0U) != pdPASS)
+        return;
+
+    // Get APDU length (This is actually octet count field of the NPDU)
+    uint8_t apduLength = *(frame + frame[1] + NPDU_LPDU_DIFF);
+    CemiFrame cemiFrame(apduLength);
+    memcpy(cemiFrame.data(), frame, cemiFrame.totalLenght());
+    delete[] frame;
+
+    switch(cemiFrame.messageCode())
+    {
+        case L_data_ind:
+            frameReceived(cemiFrame);
+            break;
+        case L_data_con:
+            dataConReceived(cemiFrame);
+            break;
+        default:
+            break;
+    }
+}
+
+bool DataLinkLayer::isTxQueueFull()
+{
+	return uxQueueSpacesAvailable(_hTxQueue) == 0;
+}

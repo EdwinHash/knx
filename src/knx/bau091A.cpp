@@ -13,16 +13,18 @@ Announce the line status of sec side 03_05_01 4.4.3
 implement PID_COUPLER_SERVICES_CONTROL 03_05_01 4.4.7
 */
 
-Bau091A::Bau091A(Platform& platform)
+Bau091A::Bau091A(Platform& platform, TpDataLinkLayerFactory tpLayerFactory, void* tpContext)
     : BauSystemBCoupler(platform), DataLinkLayerCallbacks(),
       _routerObj(memory(), 0x200, 0x2000),  // the Filtertable of 0x091A IP Routers is fixed at 0x200 and 0x2000 long
       _ipParameters(_deviceObj, platform),
       _dlLayerPrimary(_deviceObj, _ipParameters, _netLayer.getPrimaryInterface(), _platform, (DataLinkLayerCallbacks*) this),
-      _dlLayerSecondary(_deviceObj, _netLayer.getSecondaryInterface(), platform, (ITpUartCallBacks&) * this, (DataLinkLayerCallbacks*) this)
+      _dlLayerSecondary(nullptr)
 #ifdef USE_CEMI_SERVER
     , _cemiServer(*this)
 #endif
 {
+    _dlLayerSecondary = tpLayerFactory(_deviceObj, _netLayer.getSecondaryInterface(), platform,
+                                       static_cast<ITpDataLinkLayerCallbacks&>(*this), tpContext);
     // Before accessing anything of the router object they have to be initialized according to the used medium
     // Coupler model 1.x
     _routerObj.initialize1x(DptMedium::KNX_IP, 220);
@@ -31,15 +33,15 @@ Bau091A::Bau091A(Platform& platform)
     _netLayer.rtObj(_routerObj);
 
     _netLayer.getPrimaryInterface().dataLinkLayer(_dlLayerPrimary);
-    _netLayer.getSecondaryInterface().dataLinkLayer(_dlLayerSecondary);
+    _netLayer.getSecondaryInterface().dataLinkLayer(*_dlLayerSecondary);
 
 #ifdef USE_CEMI_SERVER
     _cemiServerObject.setMediumTypeAsSupported(DptMedium::KNX_IP);
     _cemiServerObject.setMediumTypeAsSupported(DptMedium::KNX_TP1);
     _cemiServer.dataLinkLayerPrimary(_dlLayerPrimary);
-    _cemiServer.dataLinkLayer(_dlLayerSecondary); // Secondary I/F is the important one!
+    _cemiServer.dataLinkLayer(*_dlLayerSecondary); // Secondary I/F is the important one!
     _dlLayerPrimary.cemiServer(_cemiServer);
-    _dlLayerSecondary.cemiServer(_cemiServer);
+    _dlLayerSecondary->cemiServer(_cemiServer);
     _memory.addSaveRestore(&_cemiServerObject);
     uint8_t count = 1;
     uint16_t suppCommModes = 0x0100;
@@ -69,6 +71,11 @@ Bau091A::Bau091A(Platform& platform)
 #elif defined(USE_CEMI_SERVER)
     prop->write(5, (uint16_t) OT_CEMI_SERVER);
 #endif
+}
+
+Bau091A::~Bau091A()
+{
+    delete _dlLayerSecondary;
 }
 
 InterfaceObject* Bau091A::getInterfaceObject(uint8_t idx)
@@ -154,28 +161,28 @@ void Bau091A::doMasterReset(EraseCode eraseCode, uint8_t channel)
 
 bool Bau091A::enabled()
 {
-    return _dlLayerPrimary.enabled() && _dlLayerSecondary.enabled();
+    return _dlLayerPrimary.enabled() && _dlLayerSecondary->enabled();
 }
 
 void Bau091A::enabled(bool value)
 {
     _dlLayerPrimary.enabled(value);
-    _dlLayerSecondary.enabled(value);
+    _dlLayerSecondary->enabled(value);
 
     // ToDo change frame repitition in the TP layer - but default is ok.
-    //_dlLayerSecondary.setFrameRepetition(3,3);
+    //_dlLayerSecondary->setFrameRepetition(3,3);
 }
 
 void Bau091A::loop()
 {
     _dlLayerPrimary.loop();
-    _dlLayerSecondary.loop();
+    _dlLayerSecondary->loop();
     BauSystemBCoupler::loop();
 }
 
 TPAckType Bau091A::isAckRequired(uint16_t address, bool isGrpAddr)
 {
-    //only called from TpUartDataLinkLayer
+    //only called from TpDataLinkLayer
     TPAckType ack = TPAckType::AckReqNone;
 
     uint8_t lcconfig = LCCONFIG::PHYS_FRAME_ROUT | LCCONFIG::PHYS_REPEAT | LCCONFIG::BROADCAST_REPEAT | LCCONFIG::GROUP_IACK_ROUT | LCCONFIG::PHYS_IACK_NORMAL; // default value from spec. in case prop is not availible.
@@ -255,8 +262,8 @@ IpDataLinkLayer* Bau091A::getPrimaryDataLinkLayer()
     return (IpDataLinkLayer*)&_dlLayerPrimary;
 }
 
-TpUartDataLinkLayer* Bau091A::getSecondaryDataLinkLayer()
+TpDataLinkLayer* Bau091A::getSecondaryDataLinkLayer()
 {
-    return (TpUartDataLinkLayer*)&_dlLayerSecondary;
+    return _dlLayerSecondary;
 }
 #endif

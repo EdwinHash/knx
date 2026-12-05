@@ -30,6 +30,7 @@
 #define println(...)    do {} while(0)
 #define printHex(...)   do {} while(0)
 
+// TODO: KNX activity callback flags - do we need it? 
 #ifdef KNX_ACTIVITYCALLBACK
     #define KNX_ACTIVITYCALLBACK_DIR 0x00
     #define KNX_ACTIVITYCALLBACK_DIR_RECV 0x00

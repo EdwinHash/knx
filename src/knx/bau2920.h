@@ -4,7 +4,7 @@
 #if MASK_VERSION == 0x2920
 
 #include "bau_systemB_coupler.h"
-#include "tpuart_data_link_layer.h"
+#include "tp_data_link_layer.h"
 #if defined(DeviceFamily_CC13X0)
     #include "rf_physical_layer_cc1310.h"
 #else
@@ -14,15 +14,17 @@
 #include "rf_medium_object.h"
 #include "cemi_server_object.h"
 
-class Bau2920 : public BauSystemBCoupler
+class Bau2920 : public BauSystemBCoupler, public ITpDataLinkLayerCallbacks
 {
     public:
-        Bau2920(Platform& platform);
+        Bau2920(Platform& platform, TpDataLinkLayerFactory tpLayerFactory, void* tpContext);
+        ~Bau2920() override;
         void loop() override;
         bool enabled() override;
         void enabled(bool value) override;
+        TPAckType isAckRequired(uint16_t address, bool isGrpAddr) override;
 
-        TpUartDataLinkLayer* getPrimaryDataLinkLayer();
+        TpDataLinkLayer* getPrimaryDataLinkLayer();
         RfDataLinkLayer* getSecondaryDataLinkLayer();
     protected:
         InterfaceObject* getInterfaceObject(uint8_t idx);
@@ -33,7 +35,7 @@ class Bau2920 : public BauSystemBCoupler
         RouterObject _rtObjPrimary;
         RouterObject _rtObjSecondary;
         RfMediumObject _rfMediumObject;
-        TpUartDataLinkLayer _dlLayerPrimary;
+        TpDataLinkLayer* _dlLayerPrimary = nullptr;
         RfDataLinkLayer _dlLayerSecondary;
 #ifdef USE_CEMI_SERVER
         CemiServer _cemiServer;

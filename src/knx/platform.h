@@ -30,6 +30,25 @@ extern TaskHandle_t hBauTask;
 #define FL_TOGGLE_PROG_MODE     (1 << 0)    // Prog button pressed
 #define FL_TP1_SAVE_TRIGGER     (1 << 1)    // Save signal triggered
 
+#ifdef USE_TP
+// TP1 interface event flags
+typedef enum{
+    ByteReceived = (1 << 0),    // byte received from the bus
+    RxError      = (1 << 1),    // error occurred
+    LineBrake    = (1 << 2),    // occurs when TP1 chip reseting or bus power down
+    EndOfPacket  = (1 << 3),    // Rx gap more then 2 - 2,5 ms
+    TxComplete   = (1 << 4)	    // Transmission completed
+} TpIfEvent;
+
+// TP1 interface event message structure
+typedef struct{
+	TpIfEvent 	event;		    // interface(UART/SPI) event
+    uint8_t     rxByte;
+    uint8_t     padding[sizeof(size_t) - 2];    // padding to align structure size to size_t
+} TpRxMsg_t;
+#endif // USE_TP
+
+
 enum NvMemoryType
 {
     Eeprom,
@@ -68,10 +87,11 @@ class Platform
         virtual void progLedOn() {}
         virtual void progLedOff() {}
 
-    #ifdef USE_BCU_UART
+    #ifdef TP_COMM_UART
         //UART
-        virtual void setupUart(UartType uart);
+        virtual void setupUart(TpCommUartCtx_t* context);
         virtual void closeUart(UartType uart);
+        virtual void startEopTimer(UartType uart);
         virtual int uartAvailable(UartType uart);
         virtual size_t writeUart(UartType uart, const uint8_t data);
         virtual size_t writeUart(UartType uart, const uint8_t* buffer, size_t size);
@@ -79,14 +99,14 @@ class Platform
         virtual size_t readBytesUart(UartType uart, uint8_t* buffer, size_t length);
         virtual bool overflowUart(UartType uart);
         virtual void flushUart(UartType uart);
-    #endif /* USE_BCU_UART */
+    #endif /* TP_COMM_UART */
 
-    #ifdef USE_BCU_SPI
+    #ifdef TP_COMM_SPI
         // SPI
         virtual void setupSpi(SpiType spi);
         virtual void closeSpi(SpiType spi);
         virtual int readWriteSpi(SpiType spi, uint8_t* data, size_t len);
-    #endif /* USE_BCU_SPI */
+    #endif /* TP_COMM_SPI */
 
     #ifdef USE_TP
         virtual bool getTpChipSave() = 0;

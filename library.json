@@ -4,6 +4,13 @@
     "dependencies": {
     },
     "description": "knx stack",
+    "build": {
+        "srcDir": "src",
+        "srcFilter": [
+            "+<*>",
+            "-<knx/tp/transceivers.old/>"
+        ]
+    },
     "authors": [
         {
             "name": "Thomas Kunze"

@@ -11,6 +11,9 @@
 #endif
 #include "cemi_server.h"
 #include "bau.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
 
 class Platform;
 
@@ -31,6 +34,8 @@ class DataLinkLayer
     public:
         DataLinkLayer(DeviceObject& devObj, NetworkLayerEntity& netLayerEntity,
                       Platform& platform);
+        ~DataLinkLayer();
+        virtual void rtosInitialize();
 
 #ifdef USE_CEMI_SERVER
         // from tunnel
@@ -42,21 +47,21 @@ class DataLinkLayer
         virtual void dataIndicationToTunnel(CemiFrame& frame);
         virtual bool isTunnelAddress(uint16_t addr);
         void ipParameterObject(IpParameterObject* object);
-#endif
-#endif
-
+#endif /* KNX_TUNNELING */
+#endif /* USE_CEMI_SERVER */
         // from network layer
         void dataRequest(AckType ack, AddressType addrType, uint16_t destinationAddr, uint16_t sourceAddr, FrameFormat format,
                          Priority priority, NPDU& npdu);
         void systemBroadcastRequest(AckType ack, FrameFormat format, Priority priority, NPDU& npdu, uint16_t sourceAddr);
-        virtual void loop() = 0;
+        virtual void loop();
         virtual void enabled(bool value) = 0;
         virtual bool enabled() const = 0;
         virtual DptMedium mediumType() const = 0;
+        bool isTxQueueFull();
 
     protected:
         void frameReceived(CemiFrame& frame);
-        void dataConReceived(CemiFrame& frame, bool success);
+        void dataConReceived(CemiFrame& frame);
         bool sendTelegram(NPDU& npdu, AckType ack, uint16_t destinationAddr, AddressType addrType, uint16_t sourceAddr, FrameFormat format, Priority priority, SystemBroadcast systemBroadcast, bool doNotRepeat = false);
         virtual bool sendFrame(CemiFrame& frame) = 0;
         uint8_t* frameData(CemiFrame& frame);
@@ -74,4 +79,13 @@ class DataLinkLayer
         bool isRoutedPA(uint16_t pa);
         IpParameterObject* _ipParameters;
 #endif
+    TaskHandle_t  _hRxTask  = nullptr;
+    TaskHandle_t  _hTxTask  = nullptr;
+    QueueHandle_t _hRxQueue = nullptr;      // used to receive a Frame
+    QueueHandle_t _hTxQueue = nullptr;      // used to transmit a Frame
+  private:
+    [[noreturn]] static void RxLoopStart(void *vaArg);
+    [[noreturn]] static void TxLoopStart(void *vaArg);
+    virtual void RxLoop() = 0;
+    virtual void TxLoop() = 0;
 };

@@ -7,20 +7,21 @@
 #include "router_object.h"
 #include "ip_parameter_object.h"
 #include "ip_data_link_layer.h"
-#include "tpuart_data_link_layer.h"
+#include "tp_data_link_layer.h"
 #include "cemi_server_object.h"
 
-class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLinkLayerCallbacks
+class Bau091A : public BauSystemBCoupler, public ITpDataLinkLayerCallbacks, public DataLinkLayerCallbacks
 {
     public:
-        Bau091A(Platform& platform);
+        Bau091A(Platform& platform, TpDataLinkLayerFactory tpLayerFactory, void* tpContext);
+        ~Bau091A() override;
         void loop() override;
         bool enabled() override;
         void enabled(bool value) override;
         bool configured() override;
 
         IpDataLinkLayer* getPrimaryDataLinkLayer();
-        TpUartDataLinkLayer* getSecondaryDataLinkLayer();
+        TpDataLinkLayer* getSecondaryDataLinkLayer();
     protected:
         InterfaceObject* getInterfaceObject(uint8_t idx);
         InterfaceObject* getInterfaceObject(ObjectType objectType, uint16_t objectInstance);
@@ -33,7 +34,7 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
         RouterObject _routerObj;
         IpParameterObject _ipParameters;
         IpDataLinkLayer _dlLayerPrimary;
-        TpUartDataLinkLayer _dlLayerSecondary;
+        TpDataLinkLayer* _dlLayerSecondary = nullptr;
 #ifdef USE_CEMI_SERVER
         CemiServer _cemiServer;
         CemiServerObject _cemiServerObject;
